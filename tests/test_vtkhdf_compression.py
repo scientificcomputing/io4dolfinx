@@ -492,9 +492,44 @@ def test_row_chunks(shared_tmp_path, chunk_bytes, backend):
                 min(_rows_per_chunk(target, dataset), dataset.shape[0]),
                 *dataset.shape[1:],
             )
-        # Bookkeeping arrays keep h5py's automatic chunking.
-        assert block["NumberOfPoints"].chunks is not None
+        assert block["NumberOfPoints"].chunks == (vtkhdf._step_chunk,)
 
     restored = io4dolfinx.read_mesh(filename, comm, time=1.0, backend="vtkhdf")
     v = io4dolfinx.read_point_data(filename, "u", restored, time=1.0, backend="vtkhdf")
     np.testing.assert_allclose(v.x.array, 1.0)
+
+
+@pytest.mark.parametrize("backend", ["vtkhdf", "vtkhdf-serial"])
+def test_step_datasets_share_chunks(shared_tmp_path, backend):
+    """Per-step datasets hold all time steps in one chunk."""
+    comm = MPI.COMM_WORLD
+    if backend == "vtkhdf" and comm.size > 1 and not h5py.get_config().mpi:
+        pytest.skip("Writing in parallel needs h5py with MPI")
+    filename = shared_tmp_path / "steps.vtkhdf"
+    mesh = create_unit_square(comm, 4, 4)
+    io4dolfinx.write_mesh(filename, mesh, backend=backend, backend_args={})
+    u = Function(functionspace(mesh, ("Lagrange", 1)), name="u")
+    num_steps = 5
+    for step in range(num_steps):
+        io4dolfinx.write_point_data(
+            filename,
+            u,
+            time=float(step),
+            mode=io4dolfinx.FileMode.append,
+            backend=backend,
+            backend_args={},
+        )
+
+    step_datasets = []
+
+    def collect(name, item):
+        if isinstance(item, h5py.Dataset) and item.shape == (num_steps,):
+            step_datasets.append(item)
+
+    with h5py.File(filename, "r") as hdf:
+        hdf.visititems(collect)
+        assert {"Values", "NumberOfPoints", "u", "Steps"} <= {
+            d.name.rsplit("/", 1)[1] for d in step_datasets
+        }
+        for dataset in step_datasets:
+            assert dataset.id.get_num_chunks() == 1, dataset.name
