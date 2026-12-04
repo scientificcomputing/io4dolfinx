@@ -45,6 +45,8 @@ _lagrange_variant_attr = "LagrangeVariant"
 #: first write share the data of the first write, and the offsets alone cannot tell at
 #: which step that was. The writer needs it to fill in steps written out of order.
 _written_steps = "Steps"
+#: Chunk length of the per-step datasets (time stamps, offsets, written steps).
+_step_chunk = 1024
 
 
 def _array_metadata_group(mesh_name: str, extension: str, name: str) -> str:
@@ -403,7 +405,7 @@ def _create_temporal_record(h5file: h5py.File, record: str, written_steps: np.nd
         h5file[record].resize(written_steps.shape)
         h5file[record][:] = written_steps
     else:
-        h5file.create_dataset(record, data=written_steps, chunks=True, maxshape=(None,))
+        h5file.create_dataset(record, data=written_steps, chunks=(_step_chunk,), maxshape=(None,))
 
 
 def _get_time_index(hdf: h5py.Group, time: float | str, filename: str | Path) -> int:
@@ -772,15 +774,16 @@ def _create_dataset(
     Args:
         storage: Storage options of a bulk dataset, from
             :func:`io4dolfinx.backends.h5py.storage.storage_options`. A new bulk dataset
-            is chunked by rows and filtered as these options say. Omitted for small
-            bookkeeping datasets, which every rank writes independently and which must
-            therefore stay unfiltered; they use h5py's automatic chunking.
+            is chunked by rows and filtered as these options say. Omitted for the
+            per-step datasets, which every rank writes independently and which must
+            therefore stay unfiltered; they are chunked by ``_step_chunk`` entries.
     """
     if name not in root.keys():
         mode = "w"
     if mode == "w":
         if storage is None:
-            layout: dict[str, Any] = {"chunks": True}
+            assert len(shape) == 1, "Only per-step datasets are created without storage options"
+            layout: dict[str, Any] = {"chunks": (_step_chunk,)}
         else:
             layout = {
                 "chunks": h5_storage.chunk_shape(storage, shape, dtype),

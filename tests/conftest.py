@@ -320,10 +320,12 @@ def _serendipity_mesh(mesh: dolfinx.mesh.Mesh) -> dolfinx.mesh.Mesh:
     V = dolfinx.fem.functionspace(mesh, element)
     index_map = V.dofmap.index_map
     num_nodes = index_map.size_local + index_map.num_ghosts
+    basix_element = element.basix_element._e
+    assert isinstance(basix_element, basix._basixcpp.FiniteElement_float64)
     geometry = dolfinx.cpp.mesh.Geometry_float64(
         fenicsx_compat.unwrap_index_map(index_map),
         V.dofmap.list,
-        dolfinx.cpp.fem.CoordinateElement_float64(element.basix_element._e),
+        dolfinx.cpp.fem.CoordinateElement_float64(basix_element),
         V.tabulate_dof_coordinates()[:, :gdim],
         index_map.local_to_global(np.arange(num_nodes, dtype=np.int32)),
     )
