@@ -1,4 +1,5 @@
 import itertools
+import tracemalloc
 from typing import Tuple
 
 from mpi4py import MPI
@@ -9,7 +10,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from io4dolfinx.utils import compute_dofmap_pos, unroll_dofmap
+from io4dolfinx.utils import compute_dofmap_pos, compute_insert_position, unroll_dofmap
 
 write_comm = [MPI.COMM_SELF, MPI.COMM_WORLD]  # Communicators for creating mesh
 ghost_mode = [dolfinx.mesh.GhostMode.none, dolfinx.mesh.GhostMode.shared_facet]
@@ -162,3 +163,57 @@ def test_compute_send_sizes():
     process_pos_indicator = data_owners.reshape(-1, 1) == dest_ranks
     vectorized_out_size = np.count_nonzero(process_pos_indicator, axis=0)
     np.testing.assert_allclose(vectorized_out_size, out_size)
+
+
+def test_compute_insert_position_docstring_example():
+    data_owner = np.array([0, 1, 1, 0, 2, 3], dtype=np.int32)
+    destination_ranks = np.array([2, 0, 3, 1], dtype=np.int32)
+    out_size = np.array([1, 2, 1, 2], dtype=np.int32)
+    insert_position = compute_insert_position(data_owner, destination_ranks, out_size)
+    np.testing.assert_array_equal(insert_position, [1, 4, 5, 2, 0, 3])
+
+
+@pytest.mark.parametrize("num_data", [0, 1, 100])
+def test_compute_insert_position(num_data):
+    rng = np.random.default_rng(42)
+    data_owners = rng.integers(0, 10, num_data).astype(np.int32)
+    # Destinations in unsorted order, including ranks that receive nothing
+    dest_ranks = rng.permutation(np.union1d(data_owners, [3, 10, 11])).astype(np.int32)
+    out_size = np.array([np.count_nonzero(data_owners == r) for r in dest_ranks], dtype=np.int32)
+
+    # Pack with loops: grouped by destination, original order within each group
+    reference = np.empty(num_data, dtype=np.int32)
+    position = 0
+    for rank in dest_ranks:
+        for i, owner in enumerate(data_owners):
+            if owner == rank:
+                reference[i] = position
+                position += 1
+
+    insert_position = compute_insert_position(data_owners, dest_ranks, out_size)
+    np.testing.assert_array_equal(insert_position, reference)
+
+
+@pytest.mark.parametrize("missing_owner", [1, 5])
+def test_compute_insert_position_owner_not_in_destinations(missing_owner):
+    data_owner = np.array([0, missing_owner, 2], dtype=np.int32)
+    destination_ranks = np.array([2, 0], dtype=np.int32)
+    out_size = np.array([2, 1], dtype=np.int32)
+    with pytest.raises(ValueError):
+        compute_insert_position(data_owner, destination_ranks, out_size)
+
+
+def test_compute_insert_position_memory_independent_of_num_ranks():
+    """Memory must not scale with the number of destination ranks."""
+    rng = np.random.default_rng(42)
+    num_data = 100_000
+    num_ranks = 1_000
+    data_owners = rng.integers(0, num_ranks, num_data).astype(np.int32)
+    dest_ranks, out_size = np.unique(data_owners, return_counts=True)
+
+    tracemalloc.start()
+    compute_insert_position(data_owners, dest_ranks.astype(np.int32), out_size.astype(np.int32))
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    # A dense (num_data, num_ranks) array needs at least num_ranks bytes per entry
+    assert peak < 64 * num_data

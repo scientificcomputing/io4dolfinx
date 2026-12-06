@@ -347,7 +347,7 @@ def exchange_to_owners(
     npt.NDArray[np.int32],
     npt.NDArray[np.int32],
     npt.NDArray[np.int32],
-    npt.NDArray[np.int32],
+    npt.NDArray[np.intp],
 ]:
     """Send each entry of ``arrays`` to the rank naming it in ``owners``.
 
