@@ -99,7 +99,7 @@ def compute_insert_position(
     data_owner: npt.NDArray[np.int32],
     destination_ranks: npt.NDArray[np.int32],
     out_size: npt.NDArray[np.int32],
-) -> npt.NDArray[np.int32]:
+) -> npt.NDArray[np.intp]:
     """
     Giving a list of ranks, compute the local insert position for each rank in a list
     sorted by destination ranks. This function is used for packing data from a
@@ -120,18 +120,24 @@ def compute_insert_position(
     Entries with the same owner keep their relative order. Runs in O(n log n) time
     and O(n) memory for ``n = len(data_owner)``, independently of the number of
     destination ranks.
+
+    Raises:
+        ValueError: If an entry of ``data_owner`` is not in ``destination_ranks``.
     """
     assert np.sum(out_size) == len(data_owner)
 
     # Position of each entry's owner in `destination_ranks`
     sorter = np.argsort(destination_ranks)
-    owner_pos = sorter[np.searchsorted(destination_ranks, data_owner, sorter=sorter)]
+    sorted_pos = np.searchsorted(destination_ranks, data_owner, sorter=sorter)
+    owner_pos = sorter[np.minimum(sorted_pos, len(destination_ranks) - 1)]
+    if not np.array_equal(destination_ranks[owner_pos], data_owner):
+        raise ValueError("Every entry of data_owner must be in destination_ranks.")
 
     # A stable sort by owner position orders the send buffer; its inverse is the
     # insert position of each entry
     order = np.argsort(owner_pos, kind="stable")
-    insert_position = np.empty(len(data_owner), dtype=np.int32)
-    insert_position[order] = np.arange(len(data_owner), dtype=np.int32)
+    insert_position = np.empty(len(data_owner), dtype=np.intp)
+    insert_position[order] = np.arange(len(data_owner), dtype=np.intp)
     return insert_position
 
 
