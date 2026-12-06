@@ -116,21 +116,22 @@ def compute_insert_position(
             insert_position = compute_insert_position(data_owner, destination_ranks, out_size)
 
         Insert position is then ``[1, 4, 5, 2, 0, 3]``
+
+    Entries with the same owner keep their relative order. Runs in O(n log n) time
+    and O(n) memory for ``n = len(data_owner)``, independently of the number of
+    destination ranks.
     """
-    process_pos_indicator = data_owner.reshape(-1, 1) == destination_ranks
+    assert np.sum(out_size) == len(data_owner)
 
-    # Compute offsets for insertion based on input size
-    send_offsets = np.zeros(len(out_size) + 1, dtype=np.intc)
-    send_offsets[1:] = np.cumsum(out_size)
-    assert send_offsets[-1] == len(data_owner)
+    # Position of each entry's owner in `destination_ranks`
+    sorter = np.argsort(destination_ranks)
+    owner_pos = sorter[np.searchsorted(destination_ranks, data_owner, sorter=sorter)]
 
-    # Compute local insert index on each process
-    proc_row, proc_col = np.nonzero(process_pos_indicator)
-    cum_pos = np.cumsum(process_pos_indicator, axis=0)
-    insert_position = cum_pos[proc_row, proc_col] - 1
-
-    # Add process offset for each local index
-    insert_position += send_offsets[proc_col]
+    # A stable sort by owner position orders the send buffer; its inverse is the
+    # insert position of each entry
+    order = np.argsort(owner_pos, kind="stable")
+    insert_position = np.empty(len(data_owner), dtype=np.int32)
+    insert_position[order] = np.arange(len(data_owner), dtype=np.int32)
     return insert_position
 
 
