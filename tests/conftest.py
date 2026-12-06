@@ -53,8 +53,12 @@ def tmp_path(tmp_path):
     Under MPI, pytest gives each rank its own directory, unless the ranks share
     ``--basetemp`` as in Debian's CI. Sharing it in every run makes tests that write
     the same file from several ranks fail here too (issue #31).
+
+    Ranks wait for each other at teardown: a rank ending its session removes old
+    numbered base directories, which can include the one other ranks still use.
     """
-    return MPI.COMM_WORLD.bcast(tmp_path, root=0)
+    yield MPI.COMM_WORLD.bcast(tmp_path, root=0)
+    MPI.COMM_WORLD.barrier()
 
 
 @pytest.fixture
