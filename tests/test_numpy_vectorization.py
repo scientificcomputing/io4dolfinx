@@ -177,8 +177,8 @@ def test_compute_insert_position_docstring_example():
 def test_compute_insert_position(num_data):
     rng = np.random.default_rng(42)
     data_owners = rng.integers(0, 10, num_data).astype(np.int32)
-    # Destinations in unsorted order
-    dest_ranks = rng.permutation(np.unique(data_owners)).astype(np.int32)
+    # Destinations in unsorted order, including ranks that receive nothing
+    dest_ranks = rng.permutation(np.union1d(data_owners, [3, 10, 11])).astype(np.int32)
     out_size = np.array([np.count_nonzero(data_owners == r) for r in dest_ranks], dtype=np.int32)
 
     # Pack with loops: grouped by destination, original order within each group
@@ -192,6 +192,15 @@ def test_compute_insert_position(num_data):
 
     insert_position = compute_insert_position(data_owners, dest_ranks, out_size)
     np.testing.assert_array_equal(insert_position, reference)
+
+
+@pytest.mark.parametrize("missing_owner", [1, 5])
+def test_compute_insert_position_owner_not_in_destinations(missing_owner):
+    data_owner = np.array([0, missing_owner, 2], dtype=np.int32)
+    destination_ranks = np.array([2, 0], dtype=np.int32)
+    out_size = np.array([2, 1], dtype=np.int32)
+    with pytest.raises(ValueError):
+        compute_insert_position(data_owner, destination_ranks, out_size)
 
 
 def test_compute_insert_position_memory_independent_of_num_ranks():

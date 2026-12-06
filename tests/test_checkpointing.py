@@ -379,7 +379,10 @@ def test_writing_at_a_stored_time_names_the_time(mesh_2D, tmp_path, backend):
 )
 @pytest.mark.parametrize("family", ["Lagrange", "N1curl"])
 def test_read_function_serial_read_mode(cell_type, family, tmp_path, backend, monkeypatch):
-    """Read a function with a backend that reads all data on the root rank."""
+    """Read a function with a backend that reads all data on the root rank.
+
+    Each rank reads on ``MPI.COMM_SELF``, so only single-rank serial reads are covered.
+    """
     comm = MPI.COMM_SELF
     suffix = ".bp" if backend.startswith("adios2") else ".h5"
     filename = (tmp_path / f"serial_read_{MPI.COMM_WORLD.rank}").with_suffix(suffix)
