@@ -352,11 +352,11 @@ def read_function(
 
     # Compute mesh->input communicator
     # 1.1 Compute mesh->input communicator
+    num_cells_global = mesh.topology.index_map(mesh.topology.dim).size_global
     owners: npt.NDArray[np.int32]
     if backend_cls.read_mode == ReadMode.serial:
-        owners = np.zeros(input_cells, dtype=np.int32)
+        owners = np.zeros(len(input_cells), dtype=np.int32)
     elif backend_cls.read_mode == ReadMode.parallel:
-        num_cells_global = mesh.topology.index_map(mesh.topology.dim).size_global
         owners = index_owner(mesh.comm, input_cells, num_cells_global)
     else:
         raise NotImplementedError(f"{backend_cls.read_mode} not implemented")
@@ -424,7 +424,6 @@ def read_function(
     V = u.function_space
     local_cells, dof_pos = compute_dofmap_pos(V)
     input_cells = V.mesh.topology.original_cell_index[local_cells]
-    num_cells_global = V.mesh.topology.index_map(V.mesh.topology.dim).size_global
 
     if backend_cls.read_mode == ReadMode.serial:
         owners = np.zeros(len(input_cells), dtype=np.int32)
