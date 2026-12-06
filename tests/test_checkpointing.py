@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 import io4dolfinx
+from io4dolfinx.backends import ReadMode
 
 dtypes = [np.float64, np.float32]  # Mesh geometry dtypes
 write_comm = [MPI.COMM_SELF, MPI.COMM_WORLD]  # Communicators for creating mesh
@@ -371,3 +372,40 @@ def test_writing_at_a_stored_time_names_the_time(mesh_2D, tmp_path, backend):
     io4dolfinx.write_function(filename, u, time=0.25, backend=backend)
     with pytest.raises(RuntimeError, match=r"Function 'u' has already been stored at time=0\.25"):
         io4dolfinx.write_function(filename, u, time=0.25, backend=backend)
+
+
+@pytest.mark.parametrize(
+    "cell_type", [dolfinx.mesh.CellType.triangle, dolfinx.mesh.CellType.tetrahedron]
+)
+@pytest.mark.parametrize("family", ["Lagrange", "N1curl"])
+def test_read_function_serial_read_mode(cell_type, family, tmp_path, backend, monkeypatch):
+    """Read a function with a backend that reads all data on the root rank."""
+    comm = MPI.COMM_SELF
+    suffix = ".bp" if backend.startswith("adios2") else ".h5"
+    filename = (tmp_path / f"serial_read_{MPI.COMM_WORLD.rank}").with_suffix(suffix)
+    if cell_type == dolfinx.mesh.CellType.triangle:
+        mesh = dolfinx.mesh.create_unit_square(comm, 5, 5, cell_type=cell_type)
+    else:
+        mesh = dolfinx.mesh.create_unit_cube(comm, 3, 3, 3, cell_type=cell_type)
+    gdim = mesh.geometry.dim
+
+    def f(x):
+        return np.vstack([x[i] + (i + 1) * x[(i + 1) % gdim] for i in range(gdim)])
+
+    shape = (gdim,) if family == "Lagrange" else None
+    el = basix.ufl.element(family, mesh.basix_cell(), 1, shape=shape)
+    u = dolfinx.fem.Function(dolfinx.fem.functionspace(mesh, el), name="u")
+    u.interpolate(f)
+    io4dolfinx.write_mesh(filename, mesh, backend=backend)
+    io4dolfinx.write_function(filename, u, backend=backend)
+
+    in_mesh = io4dolfinx.read_mesh(filename, comm, backend=backend)
+    V = dolfinx.fem.functionspace(in_mesh, el)
+    v = dolfinx.fem.Function(V, name="u")
+    monkeypatch.setattr(io4dolfinx.get_backend(backend), "read_mode", ReadMode.serial)
+    io4dolfinx.read_function(filename, v, backend=backend)
+
+    v_ex = dolfinx.fem.Function(V)
+    v_ex.interpolate(f)
+    tol = 10 * np.finfo(v.x.array.dtype).resolution
+    np.testing.assert_allclose(v.x.array, v_ex.x.array, atol=tol, rtol=tol)
