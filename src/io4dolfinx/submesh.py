@@ -37,6 +37,7 @@ from typing import Any
 from mpi4py import MPI
 
 import dolfinx
+import fenicsx_compat
 import numpy as np
 import numpy.typing as npt
 from dolfinx import cpp as _cpp
@@ -169,9 +170,7 @@ def write_submesh(
 
     parent.topology.create_connectivity(dim, parent.topology.dim)
     parent.topology.create_connectivity(0, parent.topology.dim)
-    entities_to_geometry = dolfinx.cpp.mesh.entities_to_geometry(
-        parent._cpp_object, dim, parent_entities, False
-    )
+    entities_to_geometry = fenicsx_compat.entities_to_geometry(parent, dim, parent_entities, False)
     indices = (
         parent.geometry.index_map()
         .local_to_global(entities_to_geometry.reshape(-1))

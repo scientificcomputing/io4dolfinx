@@ -200,9 +200,7 @@ def write_meshtags(
     num_dofs_per_entity = len(dof_layout.entity_closure_dofs(dim, 0))
     mesh.topology.create_connectivity(dim, mesh.topology.dim)
     mesh.topology.create_connectivity(0, mesh.topology.dim)
-    entities_to_geometry = dolfinx.cpp.mesh.entities_to_geometry(
-        mesh._cpp_object, dim, local_tag_entities, False
-    )
+    entities_to_geometry = fenicsx_compat.entities_to_geometry(mesh, dim, local_tag_entities, False)
 
     if on_input_mesh:
         indices = mesh.geometry.input_global_indices[entities_to_geometry]
