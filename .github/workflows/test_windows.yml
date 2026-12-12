@@ -36,10 +36,14 @@ jobs:
 
       # Only the FEniCSx packages come from TestPyPI; their other dependencies are resolved from
       # PyPI in the next step, so nothing else can be picked up from TestPyPI.
+      # The DOLFINx nightly pins exact nightlies of Basix, FFCx and UFL. TestPyPI can also hold
+      # newer releases of those, so install the pinned versions rather than the newest ones.
       - name: Install DOLFINx from TestPyPI
-        run: >
-          python -m pip install --pre --no-deps --index-url https://test.pypi.org/simple/
-          fenics-dolfinx fenics-basix fenics-ffcx fenics-ufl
+        run: |
+          python -m pip install --pre --no-deps --index-url https://test.pypi.org/simple/ fenics-dolfinx
+          python -c "from importlib.metadata import requires; print('\n'.join(r for r in requires('fenics-dolfinx') if r.startswith('fenics-')))" > fenics-pins.txt
+          Get-Content fenics-pins.txt
+          python -m pip install --no-deps --index-url https://test.pypi.org/simple/ -r fenics-pins.txt
 
       - name: Install package
         run: python -m pip install . pytest ipyparallel
