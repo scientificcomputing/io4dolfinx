@@ -345,6 +345,8 @@ def create_geometry_function_space(
     geom_imap = mesh.geometry.index_map()
     geom_dofmap = fenicsx_compat.dofmap(mesh)
     sub_el = ufl_domain.ufl_coordinate_element().sub_elements[0]
+    # UFL only promises an AbstractFiniteElement, but DOLFINx meshes use Basix elements
+    assert isinstance(sub_el, basix.ufl._ElementBase)
     adj_list = dolfinx.cpp.graph.AdjacencyList_int32(geom_dofmap)
 
     if value_shape is None:
