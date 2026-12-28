@@ -961,7 +961,10 @@ def write_cell_data(
     """
     backend_args = with_mesh_name(backend_args, mesh_name)
     logger.debug(f"Writing cell data to {filename} for function {u.name} at time {time}")
-    if u.function_space.ufl_element().family_name == "quadrature":
+    element = u.function_space.ufl_element()
+    # UFL only promises an AbstractFiniteElement, but DOLFINx spaces use Basix elements
+    assert isinstance(element, basix.ufl._ElementBase)
+    if element.family_name == "quadrature":
         raise ValueError(
             f"Cannot write {u.name!r} as cell data, as a function in a quadrature space cannot "
             "be interpolated into DG-0."

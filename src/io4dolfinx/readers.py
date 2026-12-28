@@ -345,6 +345,8 @@ def create_geometry_function_space(
     geom_imap = mesh.geometry.index_map()
     geom_dofmap = fenicsx_compat.dofmap(mesh)
     sub_el = ufl_domain.ufl_coordinate_element().sub_elements[0]
+    # UFL only promises an AbstractFiniteElement, but DOLFINx meshes use Basix elements
+    assert isinstance(sub_el, basix.ufl._ElementBase)
     adj_list = dolfinx.cpp.graph.AdjacencyList_int32(geom_dofmap)
 
     if value_shape is None:
@@ -550,6 +552,6 @@ def read_cell_data(
         adj = dolfinx.graph.adjacencylist(local_entities)
         order = np.arange(len(local_values), dtype=np.int32)
         mt = dolfinx.mesh.meshtags_from_entities(mesh, mesh.topology.dim, adj, order)
-        data_array[mt.indices, i] = local_values[mt.values]
+        data_array[mt.indices, i] = local_values[np.asarray(mt.values, dtype=np.int32)]
     u.x.scatter_forward()
     return u

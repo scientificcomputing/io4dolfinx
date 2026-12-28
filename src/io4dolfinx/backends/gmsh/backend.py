@@ -644,7 +644,8 @@ def read_mesh_data(
             )
         return (x, cells), (cell_type, degree, cells.shape[1], serendipity)
 
-    local, (cell_type, degree, num_nodes_per_cell, serendipity) = _run_on_root(comm, read)
+    local, shared = _run_on_root(comm, read)
+    cell_type, degree, num_nodes_per_cell, serendipity = shared
     if cell_type == "prism" and degree > 2 and fenicsx_compat.before("0.12.0.dev0"):
         # From degree 3, both the triangle and the quadrilateral faces of a prism hold nodes,
         # which DOLFINx 0.11 cannot build a geometry for
@@ -838,7 +839,8 @@ def read_meshtags_data(
         keep = np.isin(tag_values, group_tags)
         return (entities[keep], tag_values[keep]), (dim, entities.shape[1])
 
-    local, (dim, num_nodes_per_entity) = _run_on_root(comm, read)
+    local, shared = _run_on_root(comm, read)
+    dim, num_nodes_per_entity = shared
     if local is None:
         local = (np.zeros((0, num_nodes_per_entity), dtype=np.int64), np.zeros(0, dtype=np.int32))
     return MeshTagsData(name=name, values=local[1], indices=local[0], dim=dim)
@@ -1045,7 +1047,8 @@ def read_point_data(
         values = parts[0] if len(parts) == 1 else parts[0] + 1j * parts[1]
         return values, (num_components, len(parts) == 2)
 
-    values, (num_components, is_complex) = _run_on_root(comm, read)
+    values, shared = _run_on_root(comm, read)
+    num_components, is_complex = shared
     dtype = backend_args["dtype"]
     if is_complex:
         # complex64 from float32 parts, complex128 from float64
@@ -1122,7 +1125,8 @@ def read_cell_data(
         values = parts[0] if len(parts) == 1 else parts[0] + 1j * parts[1]
         return (cells[rows], values), (num_components, cells.shape[1], len(parts) == 2)
 
-    local, (num_components, num_nodes_per_cell, is_complex) = _run_on_root(comm, read)
+    local, shared = _run_on_root(comm, read)
+    num_components, num_nodes_per_cell, is_complex = shared
     dtype = backend_args["dtype"]
     if is_complex:
         # complex64 from float32 parts, complex128 from float64
