@@ -320,7 +320,9 @@ def _serendipity_mesh(mesh: dolfinx.mesh.Mesh) -> dolfinx.mesh.Mesh:
         pytest.skip("Serendipity geometry requires the main branch of DOLFINx")
 
     gdim = mesh.geometry.dim
-    element = dolfinx.io.utils._serendipity_coordinate_element(mesh.topology.cell_type, np.float64)
+    element = dolfinx.io.utils._serendipity_coordinate_element(  # type: ignore[attr-defined]
+        mesh.topology.cell_type, np.float64
+    )
     V = dolfinx.fem.functionspace(mesh, element)
     index_map = V.dofmap.index_map
     num_nodes = index_map.size_local + index_map.num_ghosts

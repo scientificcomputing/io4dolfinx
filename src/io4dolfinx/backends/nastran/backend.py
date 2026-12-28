@@ -105,7 +105,8 @@ def read_mesh_data(
         cell_types = [block.cell_type for block in blocks]
         return (x, cells), (cell_types, degrees.pop(), [c.shape[1] for c in cells])
 
-    local, (cell_types, degree, num_nodes) = _run_on_root(comm, read)
+    local, shared = _run_on_root(comm, read)
+    cell_types, degree, num_nodes = shared
     if local is None:
         x = np.zeros((0, 3), dtype=np.float64)
         cells = [np.zeros((0, n), dtype=np.int64) for n in num_nodes]

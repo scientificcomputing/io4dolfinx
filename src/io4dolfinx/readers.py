@@ -550,6 +550,6 @@ def read_cell_data(
         adj = dolfinx.graph.adjacencylist(local_entities)
         order = np.arange(len(local_values), dtype=np.int32)
         mt = dolfinx.mesh.meshtags_from_entities(mesh, mesh.topology.dim, adj, order)
-        data_array[mt.indices, i] = local_values[mt.values]
+        data_array[mt.indices, i] = local_values[np.asarray(mt.values, dtype=np.int32)]
     u.x.scatter_forward()
     return u

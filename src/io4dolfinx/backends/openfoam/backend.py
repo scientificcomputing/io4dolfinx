@@ -112,7 +112,8 @@ def read_mesh_data(
         blocks = [case.cells[t] for t in types]
         return (case.points, blocks), (types, [b.shape[1] for b in blocks], case.points.shape[1])
 
-    local, (cell_types, num_nodes, gdim) = run_on_root_and_share(comm, read)
+    local, shared = run_on_root_and_share(comm, read)
+    cell_types, num_nodes, gdim = shared
     if local is None:
         x = np.zeros((0, gdim))
         cells = [np.zeros((0, n), dtype=np.int64) for n in num_nodes]
@@ -200,7 +201,8 @@ def read_cell_data(
         values = case.cell_data[name]
         return (cells, values), (cells.shape[1], values.shape[1])
 
-    local, (num_nodes, num_components) = run_on_root_and_share(comm, read)
+    local, shared = run_on_root_and_share(comm, read)
+    num_nodes, num_components = shared
     if local is None:
         local = (np.zeros((0, num_nodes), dtype=np.int64), np.zeros((0, num_components)))
     cells, values = local
@@ -394,7 +396,8 @@ def read_meshtags_data(
             indices = np.array(entities, dtype=np.int64).reshape(-1, num_nodes)
         return (indices, np.array(values, dtype=np.int32)), (dim, int(indices.shape[1]))
 
-    local, (dim, num_nodes) = run_on_root_and_share(comm, read)
+    local, shared = run_on_root_and_share(comm, read)
+    dim, num_nodes = shared
     if local is None:
         local = (np.zeros((0, num_nodes), dtype=np.int64), np.zeros(0, dtype=np.int32))
     return MeshTagsData(name=name, values=local[1], indices=local[0], dim=dim)

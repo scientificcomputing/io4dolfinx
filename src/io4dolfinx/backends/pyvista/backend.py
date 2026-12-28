@@ -86,7 +86,8 @@ def read_mesh_data(
         mesh = replace(mesh, x=mesh.x[:, :gdim])
         return mesh, (mesh.cell_type, mesh.degree, mesh.cells.shape[1], mesh.x.dtype)
 
-    mesh, (cell_type, degree, num_nodes, points_dtype) = run_on_root_and_share(comm, read)
+    mesh, shared = run_on_root_and_share(comm, read)
+    cell_type, degree, num_nodes, points_dtype = shared
     if mesh is None:
         mesh = ReadMeshData(
             cells=np.zeros((0, num_nodes), dtype=np.int64),
@@ -124,7 +125,8 @@ def read_point_data(
         data = _data(grid, grid.point_data, name, "point")
         return data, (data.shape[1], data.dtype)
 
-    data, (num_components, dtype) = run_on_root_and_share(comm, read)
+    data, shared = run_on_root_and_share(comm, read)
+    num_components, dtype = shared
     if data is None:
         data = np.zeros((0, num_components), dtype=dtype)
     return data, 0
@@ -157,7 +159,8 @@ def read_cell_data(
         cells = grid.mesh.cells
         return (cells, data), (cells.shape[1], data.shape[1], data.dtype)
 
-    local, (num_nodes, num_components, dtype) = run_on_root_and_share(comm, read)
+    local, shared = run_on_root_and_share(comm, read)
+    num_nodes, num_components, dtype = shared
     if local is None:
         local = (np.zeros((0, num_nodes), dtype=np.int64), np.zeros((0, num_components), dtype))
     return local

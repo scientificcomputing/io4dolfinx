@@ -69,7 +69,9 @@ def coordinate_element(
     """
     if serendipity:
         try:
-            from dolfinx.io.utils import _serendipity_coordinate_element
+            from dolfinx.io.utils import (  # type: ignore[attr-defined]
+                _serendipity_coordinate_element,
+            )
         except ImportError as e:
             raise NotImplementedError(
                 "Meshes with serendipity geometry (8-node quadrilaterals, 20-node "
