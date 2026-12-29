@@ -1,0 +1,83 @@
+name: Create and publish a Docker image
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Build and test (without pushing) on pull requests that can change the image, so a
+  # broken build shows up before a release
+  pull_request:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - pyproject.toml
+      - .github/workflows/docker-image.yml
+  # Publish the image of a branch by hand, tagged with the name of the branch
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-push-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to the Container registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+      - name: Build Docker image for testing (amd64)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          platforms: linux/amd64
+          tags: image-under-test
+
+      - name: Test Docker image
+        run: |
+          docker run --rm image-under-test io4dolfinx-convert --help
+          docker run --rm image-under-test mpirun -n 2 python3 -c "
+          from mpi4py import MPI
+          import adios2, dolfinx, gmsh, h5py, io4dolfinx, netCDF4, pyvista
+          assert h5py.get_config().mpi
+          mesh = dolfinx.mesh.create_unit_square(MPI.COMM_WORLD, 4, 4)
+          for backend, name in (('h5py', 'mesh.h5'), ('adios2', 'mesh.bp')):
+              io4dolfinx.write_mesh(name, mesh, backend=backend)
+              new = io4dolfinx.read_mesh(name, MPI.COMM_WORLD, backend=backend)
+              assert new.topology.index_map(2).size_global == 32
+          "
+
+      - name: Build Docker image, and push it unless this is a pull request
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
