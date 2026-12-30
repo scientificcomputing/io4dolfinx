@@ -128,6 +128,7 @@ exodus_nodes: dict[str, list[tuple[int, ...]]] = {
 }
 # The Exodus vertices of each side, numbered from 1
 exodus_sides: dict[str, list[tuple[int, ...]]] = {
+    "triangle": [(0, 1), (1, 2), (2, 0)],
     "quadrilateral": [(0, 1), (1, 2), (2, 3), (3, 0)],
     "tetrahedron": [(0, 1, 3), (1, 2, 3), (0, 3, 2), (0, 2, 1)],
     "hexahedron": [
@@ -341,3 +342,59 @@ def test_unsupported_element(shared_tmp_path):
     MPI.COMM_WORLD.Barrier()
     with pytest.raises(NotImplementedError, match="WEDGE15 with 15 nodes"):
         io4dolfinx.read_mesh(filename, MPI.COMM_SELF, backend="exodus")
+
+
+def write_triangle(path: Path, gdim: int, sides: list[int]):
+    """Write one triangle with vertices (0, 0, 0), (1, 0, 0) and (0, 1, 1), without z if `gdim`
+    is 2, and one side set per side number in `sides`, with the side number plus 10 as value."""
+    x = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 1.0]])
+    with netCDF4.Dataset(path, "w") as f:
+        f.createDimension("num_dim", gdim)
+        f.createDimension("num_nodes", 3)
+        f.createDimension("num_el_blk", 1)
+        f.createDimension("num_el_in_blk1", 1)
+        f.createDimension("num_nod_per_el1", 3)
+        for i, c in enumerate("xyz"[:gdim]):
+            f.createVariable(f"coord{c}", "f8", ("num_nodes",))[:] = x[:, i]
+        connect = f.createVariable("connect1", "i4", ("num_el_in_blk1", "num_nod_per_el1"))
+        connect.elem_type = "TRI3"
+        connect[:] = [[1, 2, 3]]
+        f.createDimension("num_side_sets", len(sides))
+        f.createVariable("ss_prop1", "i4", ("num_side_sets",))[:] = [10 + s for s in sides]
+        for i, side in enumerate(sides):
+            dims = (f"num_side_ss{i + 1}",)
+            f.createDimension(dims[0], 1)
+            f.createVariable(f"elem_ss{i + 1}", "i4", dims)[:] = [1]
+            f.createVariable(f"side_ss{i + 1}", "i4", dims)[:] = [side]
+
+
+@pytest.mark.parametrize("gdim, first_edge", [(2, 1), (3, 3)])
+def test_triangle_side_numbering(shared_tmp_path, gdim, first_edge):
+    """The edges of a triangle are sides 1-3 in a 2D file, and sides 3-5 in a 3D file, where the
+    triangle is a shell and sides 1 and 2 are its faces."""
+    filename = shared_tmp_path / f"triangle_{gdim}d.e"
+    if MPI.COMM_WORLD.rank == 0:
+        write_triangle(filename, gdim, [first_edge + i for i in range(3)])
+    MPI.COMM_WORLD.Barrier()
+    mesh = io4dolfinx.read_mesh(filename, MPI.COMM_SELF, backend="exodus")
+    tags = io4dolfinx.read_meshtags(filename, mesh, meshtag_name="facet", backend="exodus")
+    assert mesh.geometry.dim == gdim
+    assert len(tags.indices) == 3
+    # Edges between nodes 1 and 2, 2 and 3, 3 and 1
+    expected = np.array([[0.5, 0.0, 0.0], [0.5, 0.5, 0.5], [0.0, 0.5, 0.5]])
+    expected[:, gdim:] = 0
+    for i, midpoint in enumerate(expected):
+        edge = tags.find(10 + first_edge + i)
+        np.testing.assert_allclose(dolfinx.mesh.compute_midpoints(mesh, 1, edge), [midpoint])
+
+
+@pytest.mark.parametrize("gdim, side", [(2, 0), (2, 4), (3, 1), (3, 2), (3, 6)])
+def test_invalid_triangle_side(shared_tmp_path, gdim, side):
+    """Shell faces, which are not facets, and side numbers out of range raise."""
+    filename = shared_tmp_path / f"triangle_{gdim}d_side_{side}.e"
+    if MPI.COMM_WORLD.rank == 0:
+        write_triangle(filename, gdim, [side])
+    MPI.COMM_WORLD.Barrier()
+    mesh = io4dolfinx.read_mesh(filename, MPI.COMM_SELF, backend="exodus")
+    with pytest.raises(ValueError, match=f"Side {side} of element 1 in side set {10 + side}"):
+        io4dolfinx.read_meshtags(filename, mesh, meshtag_name="facet", backend="exodus")

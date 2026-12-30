@@ -31,8 +31,10 @@ _interval_to_vertex_map = {0: [0, 1]}
 # Based on: https://src.fedoraproject.org/repo/pkgs/exodusii/922137.pdf/a45d67f4a1a8762bcf66af2ec6eb35f9/922137.pdf
 _tetra_facet_to_vertex_map = {0: [0, 1, 3], 1: [1, 2, 3], 2: [0, 2, 3], 3: [0, 1, 2]}
 # https://coreform.com/cubit_help/appendix/element_numbering.htm
-# Note that triangular side-sets goes from 2 to 4 (with 0 base index)
-_triangle_to_vertex_map = {2: [0, 1], 3: [1, 2], 4: [2, 0]}
+_triangle_to_vertex_map = {0: [0, 1], 1: [1, 2], 2: [2, 0]}
+# Triangles in a 3D file are shells: sides 0 and 1 are the two faces, and the edges follow. See
+# https://sandialabs.github.io/seacas-docs/html/element_types.html
+_triangle_shell_to_vertex_map = {2: [0, 1], 3: [1, 2], 4: [2, 0]}
 _quad_to_vertex_map = {0: [0, 1], 1: [1, 2], 2: [2, 3], 3: [3, 0]}
 _hex_to_vertex_map = {
     0: [0, 1, 4, 5],
@@ -147,13 +149,17 @@ def _dolfinx_node_order(cell_type: dolfinx.mesh.CellType, num_nodes: int) -> npt
 
 
 def _side_nodes(
-    cell_type: dolfinx.mesh.CellType, num_nodes: int
+    cell_type: dolfinx.mesh.CellType, num_nodes: int, gdim: int
 ) -> dict[int, npt.NDArray[np.int32]]:
     """The positions in a DOLFINx cell of the nodes on each Exodus side (0-based), vertices
-    first, as :func:`dolfinx.io.distribute_entity_data` expects."""
+    first, as :func:`dolfinx.io.distribute_entity_data` expects. The side numbers of a triangle
+    depend on the geometric dimension of the file."""
     name = dolfinx.mesh.to_string(cell_type)
     if name not in _side_set_to_vertex_map:
         raise NotImplementedError(f"Side sets on {name} cells are not supported.")
+    side_to_vertex_map = _side_set_to_vertex_map[name]
+    if name == "triangle" and gdim == 3:
+        side_to_vertex_map = _triangle_shell_to_vertex_map
     serendipity = serendipity_num_nodes.get(name) == num_nodes
     family = basix.ElementFamily.serendipity if serendipity else "Lagrange"
     element = basix.ufl.element(family, name, _degrees[(name, num_nodes)])
@@ -162,7 +168,7 @@ def _side_nodes(
     # The DOLFINx vertex at each Exodus vertex
     vertex = np.argsort(_dolfinx_node_order(cell_type, num_nodes))
     nodes = {}
-    for side, exodus_vertices in _side_set_to_vertex_map[name].items():
+    for side, exodus_vertices in side_to_vertex_map.items():
         facet = facets.index(set(vertex[exodus_vertices].tolist()))
         # Closure dofs are sorted, so vertices come first
         nodes[side] = np.asarray(element.entity_closure_dofs[tdim - 1][facet], dtype=np.int32)
@@ -524,7 +530,8 @@ def read_meshtags_data(
                     connectivity_array = connectivity_array[
                         :, _dolfinx_node_order(cell_type, connectivity_array.shape[1])
                     ]
-                    side_nodes = _side_nodes(cell_type, connectivity_array.shape[1])
+                    gdim = infile.dimensions["num_dim"].size
+                    side_nodes = _side_nodes(cell_type, connectivity_array.shape[1], gdim)
 
                     # Loop through all side sets to extract the correct connectivity
                     facet_indices = []
@@ -534,6 +541,12 @@ def read_meshtags_data(
                         elements = infile.variables[f"elem_ss{i + 1}"]
                         local_facets = infile.variables[f"side_ss{i + 1}"]
                         for element, index in zip(elements, local_facets):
+                            if index - 1 not in side_nodes:
+                                raise ValueError(
+                                    f"Side {index} of element {element} in side set {value.item()} "
+                                    f"is not a facet of a {dolfinx.mesh.to_string(cell_type)} in a "
+                                    f"{gdim}D file, expected one of {[s + 1 for s in side_nodes]}."
+                                )
                             facet_indices.append(
                                 connectivity_array[element - 1, side_nodes[index - 1]]
                             )
