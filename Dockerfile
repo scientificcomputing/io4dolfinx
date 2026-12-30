@@ -2,7 +2,7 @@ FROM ghcr.io/fenics/dolfinx/dolfinx:stable
 
 # The h5py wheels are built without MPI: build h5py against the MPI HDF5 of the image
 RUN python3 -m pip install --no-cache-dir pkgconfig && \
-    HDF5_MPI=ON HDF5_DIR=${HDF5_ROOT:-/usr/local} \
+    CC=mpicc HDF5_MPI=ON HDF5_DIR=${HDF5_ROOT:-/usr/local} \
     python3 -m pip install --no-cache-dir --no-build-isolation --no-binary=h5py h5py
 
 COPY . /repo
