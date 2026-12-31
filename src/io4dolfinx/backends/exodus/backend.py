@@ -325,7 +325,8 @@ def _read_mesh_geometry(infile: netCDF4.Dataset) -> tuple[int, npt.NDArray[np.fl
             if coord_i is not None:
                 coordinates[: coord_i.size, i] = coord_i[:]
     else:
-        coordinates = np.asarray(coord_var)
+        # Files with file_size=0 store all coordinates in one array of shape (num_dim, num_nodes)
+        coordinates = np.asarray(coord_var).T
     return gdim, coordinates
 
 
