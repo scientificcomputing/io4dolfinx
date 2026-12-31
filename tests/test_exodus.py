@@ -398,3 +398,15 @@ def test_invalid_triangle_side(shared_tmp_path, gdim, side):
     mesh = io4dolfinx.read_mesh(filename, MPI.COMM_SELF, backend="exodus")
     with pytest.raises(ValueError, match=f"Side {side} of element 1 in side set {10 + side}"):
         io4dolfinx.read_meshtags(filename, mesh, meshtag_name="facet", backend="exodus")
+
+
+def test_invalid_side_raises_on_all_ranks(shared_tmp_path):
+    """The file is read on rank 0 only, but an error in it raises on every rank."""
+    from io4dolfinx.backends.exodus import backend as exodus_backend
+
+    filename = shared_tmp_path / "invalid_side.e"
+    if MPI.COMM_WORLD.rank == 0:
+        write_triangle(filename, 2, [4])
+    MPI.COMM_WORLD.Barrier()
+    with pytest.raises(ValueError, match="Side 4 of element 1 in side set 14"):
+        exodus_backend.read_meshtags_data(filename, MPI.COMM_WORLD, "facet")

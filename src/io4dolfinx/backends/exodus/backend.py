@@ -23,6 +23,7 @@ import netCDF4
 import numpy as np
 import numpy.typing as npt
 
+from ...comm_helpers import run_on_root_and_share
 from ...structures import ArrayData, FunctionData, MeshData, MeshTagsData, ReadMeshData
 from ...utils import check_file_exists, serendipity_num_nodes
 from .. import FileMode, ReadMode
@@ -32,9 +33,6 @@ _interval_to_vertex_map = {0: [0, 1]}
 _tetra_facet_to_vertex_map = {0: [0, 1, 3], 1: [1, 2, 3], 2: [0, 2, 3], 3: [0, 1, 2]}
 # https://coreform.com/cubit_help/appendix/element_numbering.htm
 _triangle_to_vertex_map = {0: [0, 1], 1: [1, 2], 2: [2, 0]}
-# Triangles in a 3D file are shells: sides 0 and 1 are the two faces, and the edges follow. See
-# https://sandialabs.github.io/seacas-docs/html/element_types.html
-_triangle_shell_to_vertex_map = {2: [0, 1], 3: [1, 2], 4: [2, 0]}
 _quad_to_vertex_map = {0: [0, 1], 1: [1, 2], 2: [2, 3], 3: [3, 0]}
 _hex_to_vertex_map = {
     0: [0, 1, 4, 5],
@@ -157,9 +155,9 @@ def _side_nodes(
     name = dolfinx.mesh.to_string(cell_type)
     if name not in _side_set_to_vertex_map:
         raise NotImplementedError(f"Side sets on {name} cells are not supported.")
-    side_to_vertex_map = _side_set_to_vertex_map[name]
-    if name == "triangle" and gdim == 3:
-        side_to_vertex_map = _triangle_shell_to_vertex_map
+    # Triangles in a 3D file are shells: sides 0 and 1 are the two faces, and the edges follow. See
+    # https://sandialabs.github.io/seacas-docs/html/element_types.html
+    offset = 2 if name == "triangle" and gdim == 3 else 0
     serendipity = serendipity_num_nodes.get(name) == num_nodes
     family = basix.ElementFamily.serendipity if serendipity else "Lagrange"
     element = basix.ufl.element(family, name, _degrees[(name, num_nodes)])
@@ -168,10 +166,12 @@ def _side_nodes(
     # The DOLFINx vertex at each Exodus vertex
     vertex = np.argsort(_dolfinx_node_order(cell_type, num_nodes))
     nodes = {}
-    for side, exodus_vertices in side_to_vertex_map.items():
+    for side, exodus_vertices in _side_set_to_vertex_map[name].items():
         facet = facets.index(set(vertex[exodus_vertices].tolist()))
         # Closure dofs are sorted, so vertices come first
-        nodes[side] = np.asarray(element.entity_closure_dofs[tdim - 1][facet], dtype=np.int32)
+        nodes[side + offset] = np.asarray(
+            element.entity_closure_dofs[tdim - 1][facet], dtype=np.int32
+        )
     return nodes
 
 
@@ -469,7 +469,7 @@ def read_meshtags_data(
     Returns:
         Internal data structure for the mesh tags read from file
     """
-    if comm.rank == 0:
+    def read() -> tuple[tuple[npt.NDArray, npt.NDArray], tuple[int, int]]:
         with netCDF4.Dataset(filename, "r") as infile:
             # Compute max topological dimension in mesh and find the correct
             if name == "cell" or name == "facet":
@@ -565,17 +565,12 @@ def read_meshtags_data(
                 # If we cannot find any information about the blocks we send nothing
                 marked_entities = np.zeros((0, num_dofs_per_cell), dtype=np.int64)
                 entity_values = np.zeros(0, dtype=np.int64)
-        # Broadcast information read by this process to other processes
-        (dim, _, _) = comm.bcast(
-            (search_dim, marked_entities.shape[1], np.dtype(entity_values.dtype).name),
-            root=0,
-        )
+        return (marked_entities, entity_values), (search_dim, marked_entities.shape[1])
 
-    else:
-        # Other process gets info from process that read the file
-        dim, num_dofs_per_cell, vtype = comm.bcast((None, None, None), root=0)
-        marked_entities = np.zeros((0, num_dofs_per_cell), dtype=np.int64)
-        entity_values = np.zeros(0, dtype=vtype)
+    local, (dim, num_nodes) = run_on_root_and_share(comm, read)
+    if local is None:
+        local = np.zeros((0, num_nodes), dtype=np.int64), np.zeros(0, dtype=np.int64)
+    marked_entities, entity_values = local
     return MeshTagsData(name=name, values=entity_values, indices=marked_entities, dim=dim)
 
 
