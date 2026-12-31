@@ -469,6 +469,7 @@ def read_meshtags_data(
     Returns:
         Internal data structure for the mesh tags read from file
     """
+
     def read() -> tuple[tuple[npt.NDArray, npt.NDArray], tuple[int, int]]:
         with netCDF4.Dataset(filename, "r") as infile:
             # Compute max topological dimension in mesh and find the correct
