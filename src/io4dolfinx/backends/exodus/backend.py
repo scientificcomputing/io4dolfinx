@@ -568,6 +568,8 @@ def read_meshtags_data(
                 entity_values = np.zeros(0, dtype=np.int64)
         return (marked_entities, entity_values), (search_dim, marked_entities.shape[1])
 
+    dim: int
+    num_nodes: int
     local, (dim, num_nodes) = run_on_root_and_share(comm, read)
     if local is None:
         local = np.zeros((0, num_nodes), dtype=np.int64), np.zeros(0, dtype=np.int64)
