@@ -324,6 +324,30 @@ def test_read_generated(
         assert np.isclose(found[name], value), name
 
 
+@pytest.mark.parametrize("gdim", [2, 3])
+def test_single_coordinate_array(shared_tmp_path, gdim):
+    """Files with the attribute file_size=0 store the coordinates in one array of shape
+    (num_dim, num_nodes), instead of one array per direction."""
+    filename = shared_tmp_path / f"coord_{gdim}d.e"
+    x = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 2.0, 3.0]])[:, :gdim]
+    if MPI.COMM_WORLD.rank == 0:
+        with netCDF4.Dataset(filename, "w") as f:
+            f.createDimension("num_dim", gdim)
+            f.createDimension("num_nodes", 3)
+            f.createDimension("num_el_blk", 1)
+            f.createDimension("num_el_in_blk1", 1)
+            f.createDimension("num_nod_per_el1", 3)
+            f.createVariable("coord", "f8", ("num_dim", "num_nodes"))[:] = x.T
+            connect = f.createVariable("connect1", "i4", ("num_el_in_blk1", "num_nod_per_el1"))
+            connect.elem_type = "TRI3"
+            connect[:] = [[1, 2, 3]]
+    MPI.COMM_WORLD.Barrier()
+    mesh = io4dolfinx.read_mesh(filename, MPI.COMM_SELF, backend="exodus")
+    assert mesh.geometry.dim == gdim
+    nodes = mesh.geometry.input_global_indices
+    np.testing.assert_allclose(mesh.geometry.x[:, :gdim], x[nodes])
+
+
 def test_unsupported_element(shared_tmp_path):
     """Elements without a DOLFINx coordinate element, such as the 15-node wedge, raise."""
     filename = shared_tmp_path / "wedge15.e"

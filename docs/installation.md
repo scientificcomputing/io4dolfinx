@@ -59,10 +59,18 @@ See [Spack PETSc](https://packages.spack.io/package.html?name=petsc) for options
 
 ## Docker
 
+Releases after 2.4.0 are published as a Docker image (amd64 and arm64), based on the `stable` DOLFINx image. It has `h5py` built with MPI support and the dependencies of all backends:
+
+```bash
+docker run -ti -v $(pwd):/root/shared -w /root/shared ghcr.io/scientificcomputing/io4dolfinx:latest
+```
+
+To install `io4dolfinx` in a DOLFINx container yourself, follow the steps below.
+
 The official DOLFINx containers have MPI builds of HDF5 and ADIOS2, but not of `h5py`, so `pip install io4dolfinx` installs `h5py` without MPI, which writes through rank 0. For parallel IO with the default `h5py` backend, build `h5py` against the HDF5 of the image. Images from the main branch of DOLFINx (`nightly`) point `HDF5_ROOT` to it, while the v0.10 and v0.11 images have it in `/usr/local`:
 
 ```bash
-HDF5_MPI=ON HDF5_DIR=${HDF5_ROOT:-/usr/local} python3 -m pip install --no-binary=h5py --no-build-isolation h5py
+CC=mpicc HDF5_MPI=ON HDF5_DIR=${HDF5_ROOT:-/usr/local} python3 -m pip install --no-binary=h5py --no-build-isolation h5py
 ```
 
 or use the `adios2` backend, for instance with `io4dolfinx.set_default_backend("adios2")`.
@@ -77,6 +85,7 @@ docker run -ti -v $(pwd):/root/shared -w /root/shared --name=dolfinx-checkpoint 
 For the latest version compatible with nightly (with the ability to run the test suite), use
 
 ```bash
+export CC=mpicc
 export HDF5_MPI=ON
 export HDF5_DIR=${HDF5_ROOT:-/usr/local}
 python3 -m pip install --no-binary=h5py --no-build-isolation io4dolfinx[test]@git+https://github.com/scientificcomputing/io4dolfinx@main
